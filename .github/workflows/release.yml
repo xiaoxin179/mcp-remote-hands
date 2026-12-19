@@ -1,0 +1,27 @@
+name: Stage verified 0.1.0
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-x64
+          run-id: 50501834688
+          github-token: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/50501834688 --jq '.head_sha')" = 8f131de632561a993f569035aa00289361082bf8
+          test "$(gh api repos/$GH_REPO/releases/489177366 --jq '.draft')" = true
+          mv 'RemoteHands Setup 0.1.0.exe' RemoteHands-Setup-0.1.0-x64.exe
+          sha256sum RemoteHands-Setup-0.1.0-x64.exe | tee SHA256SUMS.txt
+          gh release upload v0.1.0 RemoteHands-Setup-0.1.0-x64.exe SHA256SUMS.txt --clobber
