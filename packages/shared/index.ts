@@ -1,0 +1,50 @@
+export const tools = {
+  list_hosts: "Configured SSH targets",
+  connect: "Connect by host ID",
+  sessions: "Active sessions",
+  disconnect: "Close session",
+  exec: "Shell command in command, optional cwd and timeout seconds",
+  terminal: "Open persistent shell",
+  input: "Send exact command text including newline to terminal job",
+  output: "Read job output by character offset",
+  cancel: "Close channel for job",
+  system: "Linux uptime and memory",
+  disk: "Disk usage",
+  processes: "Process summary",
+  kill: "Terminate numeric PID in command",
+  service: "systemd unit in path, command status/start/stop/restart",
+  list: "Directory at path",
+  read: "UTF8 file at path (1 MiB max)",
+  write: "Replace UTF8 file at path with command",
+  mkdir: "Create directory",
+  move: "Rename path to dest",
+  remove: "Unlink file",
+  upload: "Upload local dest to remote path",
+  download: "Download remote path to local dest",
+  logs: "Follow remote log at path",
+  mql_start: "Start MQL",
+  mql_exec: "Send command to persistent MQL",
+  mql_stop: "Close MQL",
+};
+export const readOnly = new Set([
+  "list_hosts",
+  "connect",
+  "sessions",
+  "disconnect",
+  "output",
+  "cancel",
+  "system",
+  "disk",
+  "processes",
+  "list",
+  "read",
+  "logs",
+  "mql_stop",
+]);
+export const redact = (s: string) =>
+  s
+    .replace(
+      /(password|passwd|token|authorization|secret|api[_-]?key)(["' :=]+)[^\n,]+/gi,
+      "$1$2***",
+    )
+    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*/g, "[private key]");

@@ -1,0 +1,177 @@
+<aside>
+  <h2><b>↗</b> RemoteHands</h2>
+  <button v-for="(n,i) in nav" :class="{active:i===page}" @click="navigate(i)">
+    <span>{{['◈','▤','◉','❯','▣','✓','◷','⚙'][i]}}</span>{{n.split('|')[+en]}}
+    {{i===5&&state.pending.length?state.pending.length:''}}
+  </button>
+  <footer>
+    <button @click="lang">{{en?'简体中文':'English'}}</button>LOCAL · v0.1.0
+  </footer>
+</aside>
+<main>
+  <header>
+    <h1>{{nav[page].split('|')[+en]}}</h1>
+    <button v-if="sid" @click="close">
+      {{l('断开','Disconnect')}} · {{sid.slice(0,8)}}</button
+    ><button class="primary" @click="navigate(1)">
+      ＋ {{l('管理主机','Hosts')}}
+    </button>
+  </header>
+  <p class="error" v-if="error">{{error}}</p>
+  <div v-if="page===0" class="stats">
+    <article
+      v-for="(v,i) in [state.hosts.length,sessions.length,state.history.length,state.pending.length]"
+    >
+      {{l(['主机','人工会话','历史事件','待审批'][i],['Hosts','Manual sessions','Events','Pending'][i])}}<strong>{{v}}</strong>
+    </article>
+  </div>
+  <article v-if="page===1">
+    <h3>{{l('添加 SSH 主机','Add SSH host')}}</h3>
+    <form @submit.prevent="add">
+      <input
+        v-model="form.name"
+        required
+        :placeholder="l('名称','Name')"
+      /><input v-model="form.group" :placeholder="l('分组','Group')" /><input
+        v-model="form.address"
+        required
+        :placeholder="l('地址','Address')"
+      /><input type="number" min="1" max="65535" v-model="form.port" /><input
+        v-model="form.user"
+        required
+        :placeholder="l('用户名','Username')"
+      /><input
+        type="password"
+        v-model="form.password"
+        :placeholder="l('密码或密钥口令','Password or passphrase')"
+      /><button type="button" @click="call('pick').then(k=>form.key=k)">
+        {{form.key||l('选择私钥','Private key')}}</button
+      ><label><input type="checkbox" v-model="form.enabled" /> MCP</label
+      ><button class="primary">{{l('保存','Save')}}</button>
+    </form>
+  </article>
+  <article v-if="page<2">
+    <h3>{{l('连接目标','Server inventory')}}</h3>
+    <p v-if="!state.hosts.length">
+      {{l('添加第一台服务器，选择是否允许 MCP 访问。','Add a server and choose whether to enable MCP access.')}}
+    </p>
+    <section v-for="h in state.hosts">
+      <div>
+        <b>{{h.name}}</b> · {{h.group}} {{h.enabled?'· MCP':''}}<small
+          >{{h.user}}@{{h.address}}:{{h.port}} {{h.pin}}</small
+        >
+      </div>
+      <button :disabled="busy" @click="connect(h.id)">
+        {{l('连接','Connect')}}</button
+      ><button v-if="page===1" @click="action('delete',h.id)">
+        {{l('移除','Remove')}}
+      </button>
+    </section>
+    <section v-for="x in sessions">
+      <button @click="switchSession(x.session)">
+        {{x.host}} · {{x.session.slice(0,8)}}
+      </button>
+    </section>
+    <section v-if="sid">
+      <button v-for="k in ['system','disk','processes']" @click="check(k)">
+        {{k}}
+      </button>
+    </section>
+  </article>
+  <p v-if="[3,4].includes(page)&&!sid">
+    {{l('请先连接主机','Connect to a host first')}}
+  </p>
+  <article v-show="page===3&&sid" class="dark">
+    <div id="term"></div>
+    <button @click="shell">{{l('重新打开终端','Restart shell')}}</button>
+  </article>
+  <div v-if="page===4&&sid">
+    <section>
+      <input v-model="folder" @keyup.enter="list(folder)" /><button
+        @click="list(folder)"
+      >
+        ↻</button
+      ><button @click="transfer('')">↑ {{l('上传','Upload')}}</button>
+    </section>
+    <small>{{result}}</small>
+    <div class="split">
+      <article v-if="!edit">
+        <b>{{local.dir}}</b><button @click="browse(local.parent)">..</button>
+        <section v-for="f in local.files">
+          <button @click="f.dir?browse(f.path):transfer(null,f.path)">
+            {{f.dir?'▸':'↑'}} {{f.name}}
+          </button>
+        </section>
+      </article>
+      <article>
+        <section v-for="f in files">
+          <button @click="open(f)">{{f.dir?'▸':'·'}} {{f.name}}</button
+          ><button v-if="!f.dir" @click="transfer(f.name)">↓</button>
+        </section>
+      </article>
+      <article v-if="edit">
+        <button @click="edit=''">×</button
+        ><b>{{edit||l('文本预览','Text preview')}}</b
+        ><textarea v-model="content" :disabled="!edit"></textarea
+        ><button v-if="edit" @click="run('write',{path:edit,command:content})">
+          {{l('覆盖保存','Overwrite')}}
+        </button>
+      </article>
+    </div>
+  </div>
+  <div v-if="page===5">
+    <p v-if="!state.pending.length">
+      {{l('暂无待审批操作','Nothing pending')}}
+    </p>
+    <article v-for="r in state.pending">
+      <h3>
+        {{r.host}} · {{r.fingerprint?l('核对主机指纹','Verify fingerprint'):r.tool}}
+      </h3>
+      <pre>{{JSON.stringify(r,null,2)}}</pre>
+      <button @click="action('approve',{op:r.op,ok:false})">
+        {{l('拒绝','Deny')}}</button
+      ><button class="primary" @click="action('approve',{op:r.op,ok:true})">
+        {{l('允许本次','Allow once')}}
+      </button>
+    </article>
+  </div>
+  <article v-if="page===2||page===6">
+    <input
+      v-model="filter"
+      :placeholder="l('搜索主机、会话或操作','Filter host, session or action')"
+    /><button v-if="page===6" @click="action('clear')">
+      {{l('清空历史','Clear history')}}
+    </button>
+    <p v-if="!events.length&&page===2">
+      {{l('等待操作事件','Waiting for activity')}}
+    </p>
+    <div
+      v-for="e in (page===2?events:[...state.history].reverse()).filter(e=>JSON.stringify(e).toLowerCase().includes(filter.toLowerCase())).slice(0,200)"
+    >
+      <section>
+        <b>{{e.host}} · {{e.tool}}</b>{{e.state}} · {{e.duration}} ms
+        <small
+          >{{new Date(e.time).toLocaleString()}} · {{e.op.slice(0,8)}}</small
+        >
+      </section>
+      <pre v-if="e.output||e.detail">{{e.detail}} {{e.output}}</pre>
+    </div>
+  </article>
+  <article v-if="page===7">
+    <label
+      ><input
+        type="checkbox"
+        :checked="state.auto"
+        @change="action('auto',$event.target.checked)"
+      />{{l('登录后启动','Open at login')}}</label
+    >
+    <h3>Claude Desktop / Cursor</h3>
+    <pre>{{state.config}}</pre>
+    <h3>Codex · config.toml</h3>
+    <pre v-if="state.config">
+[mcp_servers.remotehands]
+command = {{JSON.stringify(JSON.parse(state.config).mcpServers.remotehands.command)}}
+args = {{JSON.stringify(JSON.parse(state.config).mcpServers.remotehands.args)}}
+env = { ELECTRON_RUN_AS_NODE = "1" }</pre>
+  </article>
+</main>

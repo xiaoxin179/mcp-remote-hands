@@ -1,0 +1,51 @@
+{
+  "name": "mcp-remote-hands",
+  "version": "0.1.0",
+  "description": "Local SSH and SFTP operations for MCP clients with desktop approvals",
+  "author": "xiaoxin179",
+  "private": true,
+  "license": "MIT",
+  "main": "dist/main.js",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "extensions/*"
+  ],
+  "scripts": {
+    "build": "node build.cjs",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node --test test/*.cjs",
+    "pack": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "ssh2": "^1.17.0",
+    "@modelcontextprotocol/sdk": "^1.17.5",
+    "zod": "^3.25.76",
+    "vue": "^3.5.0",
+    "@xterm/xterm": "^5.5.0"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.25.0",
+    "prettier": "^3.5.0"
+  },
+  "build": {
+    "appId": "io.github.xiaoxin179.remotehands",
+    "productName": "RemoteHands",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
