@@ -1,4 +1,4 @@
-import { createApp, reactive, ref, onMounted } from "vue";
+import { createApp, computed, reactive, ref, onMounted } from "vue";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import "./ui.css";
@@ -33,7 +33,9 @@ const app = createApp({
       filter = ref(""),
       result = ref(""),
       busy = ref(false);
-    let form = reactive({
+    const blank = () => ({
+      id: "",
+      resetAuth: false,
       name: "",
       address: "",
       port: 22,
@@ -43,6 +45,112 @@ const app = createApp({
       key: "",
       enabled: false,
     });
+    const form = reactive(blank()),
+      editor = ref(false),
+      saving = ref(false),
+      notice = ref(""),
+      search = ref("");
+    const identity = (h) =>
+      JSON.stringify([
+        h.address.trim().toLowerCase(),
+        Number(h.port),
+        h.user.trim(),
+      ]);
+    const original = computed(() => state.hosts.find((h) => h.id === form.id));
+    const changed = computed(
+      () => !!original.value && identity(original.value) !== identity(form),
+    );
+    const duplicate = (h) =>
+      state.hosts.some((x) => x.id !== h.id && identity(x) === identity(h));
+    const conflict = computed(
+      () => (!form.id || changed.value) && duplicate(form),
+    );
+    const visible = computed(() =>
+      state.hosts.filter((h) =>
+        [h.name, h.group, h.address, h.user, h.port]
+          .join(" ")
+          .toLowerCase()
+          .includes(search.value.trim().toLowerCase()),
+      ),
+    );
+    const ready = computed(
+      () =>
+        !saving.value &&
+        !conflict.value &&
+        form.name.trim() &&
+        form.address.trim() &&
+        form.user.trim() &&
+        Number.isInteger(form.port) &&
+        form.port > 0 &&
+        form.port <= 65535 &&
+        (form.password ||
+          form.key ||
+          (original.value &&
+            !changed.value &&
+            !form.resetAuth &&
+            (original.value.hasKey || original.value.hasPassword))) &&
+        (!original.value ||
+          form.password ||
+          form.key ||
+          ["name", "group", "address", "port", "user", "enabled"].some(
+            (k) => form[k] !== original.value[k],
+          )),
+    );
+    function begin(h = null) {
+      if (saving.value) return;
+      page.value = 1;
+      notice.value = "";
+      error.value = "";
+      Object.assign(form, blank());
+      if (h)
+        for (const k of [
+          "id",
+          "name",
+          "group",
+          "address",
+          "port",
+          "user",
+          "enabled",
+        ])
+          form[k] = h[k];
+      editor.value = true;
+    }
+    function cancel() {
+      Object.assign(form, blank());
+      editor.value = false;
+    }
+    async function choose() {
+      const key = await call("pick");
+      if (key) {
+        form.key = key;
+        form.resetAuth = false;
+      }
+    }
+    async function remove(h) {
+      if (
+        saving.value ||
+        !confirm(
+          l(
+            "移除本地配置并断开相关会话？",
+            "Remove this profile and disconnect its sessions?",
+          ) +
+            "\n" +
+            h.name +
+            " · " +
+            h.id.slice(0, 8),
+        )
+      )
+        return;
+      saving.value = true;
+      try {
+        await call("delete", h.id);
+        if (form.id === h.id) cancel();
+        notice.value = l("已移除", "Removed");
+        await refresh();
+      } finally {
+        saving.value = false;
+      }
+    }
     const call = async (k, a = null) => {
       error.value = "";
       try {
@@ -131,10 +239,17 @@ const app = createApp({
       await list(folder.value);
     }
     async function add() {
-      await call("host", form);
-      form.password = "";
-      form.key = "";
-      await refresh();
+      if (!ready.value) return;
+      saving.value = true;
+      try {
+        await call("host", form);
+        notice.value = form.name + l(" 已保存", " saved");
+        search.value = "";
+        cancel();
+        await refresh();
+      } finally {
+        saving.value = false;
+      }
     }
     async function action(k, a) {
       await call(k, a);
@@ -178,6 +293,9 @@ const app = createApp({
       localStorage.lang = en.value ? "en" : "zh";
     }
     function navigate(i) {
+      if (i !== 1 && !saving.value) cancel();
+      search.value = "";
+      notice.value = "";
       page.value = i;
       filter.value = "";
       refresh();
@@ -201,6 +319,20 @@ const app = createApp({
       sessions,
       sid,
       form,
+      editor,
+      begin,
+      cancel,
+      choose,
+      remove,
+      notice,
+      saving,
+      search,
+      visible,
+      ready,
+      duplicate,
+      conflict,
+      changed,
+      original,
       folder,
       files,
       edit,

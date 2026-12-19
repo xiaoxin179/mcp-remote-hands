@@ -17,7 +17,9 @@ import { Engine } from "../daemon/core";
 
 const file = (n) => path.join(app.getPath("userData"), n);
 function save(n, v) {
-  fs.writeFileSync(file(n), safeStorage.encryptString(JSON.stringify(v)));
+  const tmp = file(n) + ".tmp";
+  fs.writeFileSync(tmp, safeStorage.encryptString(JSON.stringify(v)));
+  fs.renameSync(tmp, file(n));
 }
 function load(n, f) {
   return fs.existsSync(file(n))
@@ -139,7 +141,11 @@ async function start() {
       throw Error("Invalid sender");
     if (k === "state")
       return {
-        hosts: hosts.map(({ password, key, ...v }) => v),
+        hosts: hosts.map(({ password, key, ...v }) => ({
+          ...v,
+          hasKey: !!key,
+          hasPassword: !!password,
+        })),
         history,
         pending: [...pending.values()].map((v) => v.req),
         auto: app.getLoginItemSettings().openAtLogin,
@@ -159,15 +165,66 @@ async function start() {
       };
     if (k === "run") return engine.run(a);
     if (k === "approve") pending.get(a.op)?.finish(a.ok);
-    if (k === "host") {
-      if (!a.name || !a.address || !a.user) throw Error("Missing host fields");
-      hosts.push({ ...a, id: randomUUID() });
-      save("hosts", hosts);
-    }
-    if (k === "delete") {
-      for (let s of engine.sessions.values()) if (s.host.id === a) s.conn.end();
-      hosts = hosts.filter((x) => x.id !== a);
-      save("hosts", hosts);
+    if (k === "host" || k === "delete") {
+      const deleting = k === "delete",
+        id = deleting ? a : a.id;
+      const old = hosts.find((h) => h.id === id);
+      if ((id || deleting) && !old) throw Error("Host not found");
+      let next = hosts.filter((h) => h !== old);
+      if (!deleting) {
+        const name = a.name.trim(),
+          user = a.user.trim(),
+          address = a.address.trim().toLowerCase(),
+          port = Number(a.port);
+        if (
+          !name ||
+          !user ||
+          !address ||
+          !Number.isInteger(port) ||
+          port < 1 ||
+          port > 65535
+        )
+          throw Error("Invalid SSH host");
+        const endpoint = (h) =>
+          JSON.stringify([
+            h.address.trim().toLowerCase(),
+            Number(h.port),
+            h.user.trim(),
+          ]);
+        const changed =
+          old && endpoint(old) !== endpoint({ address, port, user });
+        if (
+          (!old || changed) &&
+          next.some((h) => endpoint(h) === endpoint({ address, port, user }))
+        )
+          throw Error("Duplicate SSH host");
+        const keep = old && !changed && !a.resetAuth && !a.key;
+        const item = {
+          id: old?.id || randomUUID(),
+          name,
+          user,
+          address,
+          port,
+          group: a.group.trim(),
+          enabled: a.enabled === true,
+          key: a.key || (keep ? old.key : ""),
+          password: a.password || (keep ? old.password : ""),
+          pin: changed ? undefined : old?.pin,
+        };
+        if (!item.key && !item.password) throw Error("Credentials required");
+        next = old
+          ? hosts.map((h) => (h === old ? item : h))
+          : [...hosts, item];
+      }
+      save("hosts", next);
+      hosts = next;
+      if (old)
+        for (const [sid, session] of engine.sessions)
+          if (session.host === old) {
+            engine.sessions.delete(sid);
+            session.conn.end();
+          }
+      return true;
     }
     if (k === "auto") app.setLoginItemSettings({ openAtLogin: a });
     if (k === "clear") {

@@ -5,7 +5,7 @@
     {{i===5&&state.pending.length?state.pending.length:''}}
   </button>
   <footer>
-    <button @click="lang">{{en?'简体中文':'English'}}</button>LOCAL · v0.1.0
+    <button @click="lang">{{en?'简体中文':'English'}}</button>LOCAL · v0.1.1
   </footer>
 </aside>
 <main>
@@ -13,8 +13,8 @@
     <h1>{{nav[page].split('|')[+en]}}</h1>
     <button v-if="sid" @click="close">
       {{l('断开','Disconnect')}} · {{sid.slice(0,8)}}</button
-    ><button class="primary" @click="navigate(1)">
-      ＋ {{l('管理主机','Hosts')}}
+    ><button class="primary" @click="begin()" :disabled="editor||saving">
+      ＋ {{l('添加主机','Add host')}}
     </button>
   </header>
   <p class="error" v-if="error">{{error}}</p>
@@ -25,47 +25,39 @@
       {{l(['主机','人工会话','历史事件','待审批'][i],['Hosts','Manual sessions','Events','Pending'][i])}}<strong>{{v}}</strong>
     </article>
   </div>
-  <article v-if="page===1">
-    <h3>{{l('添加 SSH 主机','Add SSH host')}}</h3>
+  <p v-if="notice" role="status">{{notice}}</p>
+  <article v-if="editor&&page===1">
+    <h3>{{form.id?l('编辑 SSH 主机','Edit SSH host'):l('添加 SSH 主机','Add SSH host')}}</h3>
     <form @submit.prevent="add">
-      <input
-        v-model="form.name"
-        required
-        :placeholder="l('名称','Name')"
-      /><input v-model="form.group" :placeholder="l('分组','Group')" /><input
-        v-model="form.address"
-        required
-        :placeholder="l('地址','Address')"
-      /><input type="number" min="1" max="65535" v-model="form.port" /><input
-        v-model="form.user"
-        required
-        :placeholder="l('用户名','Username')"
-      /><input
-        type="password"
-        v-model="form.password"
-        :placeholder="l('密码或密钥口令','Password or passphrase')"
-      /><button type="button" @click="call('pick').then(k=>form.key=k)">
-        {{form.key||l('选择私钥','Private key')}}</button
-      ><label><input type="checkbox" v-model="form.enabled" /> MCP</label
-      ><button class="primary">{{l('保存','Save')}}</button>
+      <label>{{l('名称','Name')}}<input required v-model="form.name"></label>
+      <label>{{l('分组','Group')}}<input v-model="form.group"></label>
+      <label>{{l('主机地址','Address')}}<input required v-model="form.address"></label>
+      <label>{{l('端口','Port')}}<input type="number" required min="1" max="65535" v-model="form.port"></label>
+      <label>{{l('用户名','User')}}<input required v-model="form.user"></label>
+      <label>{{l('密码或私钥口令','Password or passphrase')}}<input type="password" autocomplete="new-password" v-model="form.password" :placeholder="original&&!changed&&!form.resetAuth&&!form.key?l('留空保留原凭据','Keep saved credentials'):''"></label>
+      <button type="button" @click="choose">{{form.key||l('选择私钥','Choose key')}}</button>
+      <label><input type="checkbox" v-model="form.enabled"> {{l('允许 MCP 访问','Enable MCP')}}</label>
+      <label v-if="original?.hasKey||form.key||form.resetAuth"><input type="checkbox" v-model="form.resetAuth" @change="form.key=''">{{l('清除私钥，改用密码','Switch to password')}}</label>
+      <p class="error wide" v-if="conflict">{{l('该地址、端口和用户已存在，请编辑原记录。','Duplicate host. Edit the existing profile.')}}</p>
+      <small class="wide" v-else-if="changed">{{l('连接目标已更改，请重新提供凭据。','Target changed. Enter credentials again.')}}</small>
+      <small class="wide" v-else-if="original">{{l('保存将断开这条配置的会话。','Saving disconnects sessions for this profile.')}}</small>
+      <small class="wide" v-else>{{l('请填写名称、地址、端口、用户名，并提供密码或私钥。','Enter host details and a password or private key.')}}</small>
+      <button type="button" :disabled="saving" @click="cancel">{{l('取消','Cancel')}}</button>
+      <button class="primary" :disabled="!ready">{{saving?l('保存中…','Saving…'):l('保存','Save')}}</button>
     </form>
   </article>
   <article v-if="page<2">
-    <h3>{{l('连接目标','Server inventory')}}</h3>
-    <p v-if="!state.hosts.length">
-      {{l('添加第一台服务器，选择是否允许 MCP 访问。','Add a server and choose whether to enable MCP access.')}}
-    </p>
-    <section v-for="h in state.hosts">
-      <div>
-        <b>{{h.name}}</b> · {{h.group}} {{h.enabled?'· MCP':''}}<small
-          >{{h.user}}@{{h.address}}:{{h.port}} {{h.pin}}</small
-        >
-      </div>
-      <button :disabled="busy" @click="connect(h.id)">
-        {{l('连接','Connect')}}</button
-      ><button v-if="page===1" @click="action('delete',h.id)">
-        {{l('移除','Remove')}}
-      </button>
+    <h3>{{l('连接目标','Server inventory')}} · {{visible.length}}</h3>
+    <input type="search" v-model="search" :placeholder="l('搜索名称、分组、地址或用户','Search hosts')">
+    <p v-if="!visible.length">{{l('暂无匹配主机','No matching hosts')}}</p>
+    <section v-for="h in visible" :key="h.id">
+      <div><b>{{h.name}}</b> · {{h.group}} · {{h.enabled?'MCP':'SSH'}}
+      <small>{{h.user}}@{{h.address}}:{{h.port}} · {{h.hasKey?l('私钥','Key'):h.hasPassword?l('密码','Password'):l('未保存凭据','No credentials')}}</small>
+      <small v-if="duplicate(h)" class="error">{{l('重复目标','Duplicate')}} · {{h.id.slice(0,8)}}</small>
+      <small>{{h.pin}}</small></div>
+      <button :disabled="busy||saving" @click="connect(h.id)">{{l('连接','Connect')}}</button>
+      <button :disabled="editor||saving" @click="begin(h)">{{l('编辑','Edit')}}</button>
+      <button :disabled="saving||editor" @click="remove(h)">{{l('移除','Remove')}}</button>
     </section>
     <section v-for="x in sessions">
       <button @click="switchSession(x.session)">

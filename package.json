@@ -1,6 +1,6 @@
 {
   "name": "mcp-remote-hands",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local SSH and SFTP operations for MCP clients with desktop approvals",
   "author": "xiaoxin179",
   "private": true,

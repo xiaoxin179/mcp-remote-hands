@@ -151,3 +151,17 @@ textarea {
 .error {
   color: #ab3434;
 }
+form label input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.wide {
+  grid-column: 1/-1;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+[role="status"] {
+  color: #087c71;
+}
